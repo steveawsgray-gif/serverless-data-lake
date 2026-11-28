@@ -1,0 +1,375 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Serverless Data Lake — Live Earthquakes</title>
+<style>
+  :root{
+    --bg:#07090d; --panel:#0e131b; --panel2:#111827; --line:#1c2634;
+    --text:#e8eef5; --muted:#8b98a9; --orange:#ff7a1a; --orange2:#ffa14d;
+    --red:#ff3b30; --amber:#ffb347;
+  }
+  *{box-sizing:border-box}
+  body{margin:0;background:var(--bg);color:var(--text);
+    font-family:-apple-system,BlinkMacSystemFont,"Segoe UI",Roboto,Helvetica,Arial,sans-serif;}
+  header{padding:20px 24px 6px}
+  h1{margin:0;font-size:30px;letter-spacing:.2px}
+  h1 .accent{color:var(--orange)}
+  .byline{margin:6px 0 0;color:var(--muted);font-size:14px}
+  .byline b{color:var(--text);font-weight:600}
+  .wrap{display:flex;gap:16px;padding:10px 24px 0;align-items:stretch}
+  #globe-wrap{flex:1;min-height:560px;position:relative;background:radial-gradient(ellipse at 50% 45%,#0d1522 0%,#07090d 70%);
+    border:1px solid var(--line);border-radius:14px;overflow:hidden}
+  #globe{display:block;width:100%;height:100%;cursor:grab}
+  #globe:active{cursor:grabbing}
+  #hint{position:absolute;left:14px;bottom:12px;color:var(--muted);font-size:12px;
+    background:rgba(7,9,13,.7);padding:5px 9px;border-radius:8px;border:1px solid var(--line)}
+  #tooltip{position:absolute;display:none;pointer-events:none;z-index:5;max-width:280px;
+    background:rgba(10,14,20,.96);border:1px solid var(--orange);border-radius:10px;
+    padding:10px 12px;font-size:13px;line-height:1.45;box-shadow:0 6px 24px rgba(0,0,0,.5)}
+  #tooltip .t-mag{font-size:17px;font-weight:700;color:var(--orange2)}
+  #tooltip .t-place{font-weight:600;margin-top:2px}
+  #tooltip .t-meta{color:var(--muted);font-size:12px;margin-top:4px}
+  aside{width:320px;flex:none;background:var(--panel);border:1px solid var(--line);
+    border-radius:14px;padding:16px 18px}
+  aside h2{margin:2px 0 10px;font-size:15px;text-transform:uppercase;letter-spacing:.08em;color:var(--muted)}
+  .stat{display:flex;justify-content:space-between;padding:7px 0;border-bottom:1px solid var(--line);font-size:14px}
+  .stat:last-child{border-bottom:none}
+  .stat b{font-size:16px}
+  .stat b.big{color:var(--orange2)}
+  .bands{margin-top:6px}
+  .band{display:flex;align-items:center;gap:8px;padding:4px 0;font-size:13px;color:var(--muted)}
+  .band .chip{width:12px;height:12px;border-radius:50%;flex:none}
+  .band .n{margin-left:auto;color:var(--text);font-weight:600}
+  #latest{margin-top:12px;padding:10px 12px;background:var(--panel2);border:1px solid var(--line);
+    border-radius:10px;font-size:13px;line-height:1.5}
+  #latest .lbl{color:var(--muted);font-size:11px;text-transform:uppercase;letter-spacing:.08em}
+  .controls{margin:14px 24px 8px;background:var(--panel);border:1px solid var(--line);
+    border-radius:14px;padding:14px 18px}
+  .controls .row{display:flex;align-items:center;gap:14px;flex-wrap:wrap}
+  button{font:inherit;cursor:pointer;border-radius:9px;border:1px solid var(--orange);
+    background:transparent;color:var(--orange2);padding:8px 16px;font-weight:600}
+  button.primary{background:var(--orange);color:#14100a;border-color:var(--orange)}
+  button:hover{filter:brightness(1.15)}
+  .speed{display:flex;gap:6px}
+  .speed button{padding:6px 10px;font-size:13px}
+  .speed button.on{background:var(--orange);color:#14100a}
+  #clock{font-size:15px;font-weight:600;min-width:210px}
+  #clock small{display:block;font-weight:400;color:var(--muted);font-size:12px}
+  input[type=range]{flex:1;min-width:200px;accent-color:var(--orange);height:28px}
+  footer{padding:6px 24px 22px;color:var(--muted);font-size:12.5px;line-height:1.6}
+  footer a{color:var(--orange2)}
+  .warn{color:var(--amber)}
+  @media (max-width:900px){
+    .wrap{flex-direction:column}
+    aside{width:auto}
+    #globe-wrap{min-height:420px}
+    h1{font-size:24px}
+  }
+</style>
+</head>
+<body>
+<header>
+  <h1>Serverless Data Lake <span class="accent">— Live Earthquakes</span></h1>
+  <p class="byline">Created by <b>Steven Gray</b> · Systems Analyst, AWS Architecture</p>
+  <p class="byline">Presented by <b>Vivienne</b></p>
+</header>
+
+<div class="wrap">
+  <div id="globe-wrap">
+    <svg id="globe"></svg>
+    <div id="tooltip"></div>
+    <div id="hint">Drag the globe to spin it · Hover a flash for details · Click to pin</div>
+  </div>
+  <aside>
+    <h2>Legend &amp; live stats</h2>
+    <div class="stat"><span>Quakes shown</span><b id="st-shown">0 / 223</b></div>
+    <div class="stat"><span>Biggest so far</span><b class="big" id="st-max">—</b></div>
+    <div class="stat"><span>Time window</span><b id="st-window">—</b></div>
+    <div class="bands" id="bands"></div>
+    <div id="latest"><div class="lbl">Latest quake shown</div><div id="latest-body">—</div></div>
+    <h2 style="margin-top:18px">How to read it</h2>
+    <div style="font-size:13px;line-height:1.6;color:var(--muted)">
+      Each dot is one earthquake, plotted where it happened. Bigger dot,
+      bigger quake. A flash ring means it just happened on the timeline —
+      press play and watch the day unfold. Drag the globe to spin it;
+      it keeps turning slowly on its own when you let go.
+    </div>
+  </aside>
+</div>
+
+<div class="controls">
+  <div class="row">
+    <button id="play" class="primary">❚❚ Pause</button>
+    <div id="clock">—<small>UTC · 24-hour window</small></div>
+    <input id="slider" type="range" min="0" max="1000" value="0" step="1" aria-label="Time slider">
+    <div class="speed">
+      <button data-speed="1" class="on">1×</button>
+      <button data-speed="4">4×</button>
+      <button data-speed="12">12×</button>
+    </div>
+  </div>
+</div>
+
+<footer>
+  Data: USGS Earthquake Hazards Program, all-day feed — via the serverless data lake
+  (EventBridge → Lambda → S3 → Glue → Athena). Snapshot from the lake:
+  <b>28 Nov 2026, 17:38 UTC</b> (12:38 EST). 223 quakes in 24 hours; magnitudes as reported by USGS.
+  Times on this page are UTC. View the project on GitHub:
+  <a href="https://github.com/steveawsgray-gif/serverless-data-lake">steveawsgray-gif/serverless-data-lake</a>
+</footer>
+
+<script src="https://cdn.jsdelivr.net/npm/d3@7"></script>
+<script src="https://cdn.jsdelivr.net/npm/topojson-client@3"></script>
+<script id="quake-data" type="application/json">{"count":223,"quakes":[{"mag":3,"place":"33 km WSW of Nanwalek, Alaska","time":1795801813569,"lon":-152.491,"lat":59.285,"depth":64.5},{"mag":-1.04,"place":"62 km ENE of Pedro Bay, Alaska","time":1795803241580,"lon":-153.079,"lat":60.0183333333333,"depth":2.9},{"mag":1.91,"place":"53 km W of Hawaiian Ocean View, Hawaii","time":1795803557820,"lon":-156.273834228516,"lat":19.0668334960938,"depth":5.92000007629395},{"mag":1.5,"place":"84 km NNW of Karluk, Alaska","time":1795804186322,"lon":-154.998,"lat":58.275,"depth":5},{"mag":1.93,"place":"9 km SSE of Santa Isabel, Puerto Rico","time":1795804620860,"lon":-66.382,"lat":17.8861666666667,"depth":30.28},{"mag":1.37,"place":"13 km ESE of P\u0101hala, Hawaii","time":1795805430750,"lon":-155.357333333333,"lat":19.179,"depth":28.8},{"mag":2.8,"place":"13 km E of Susitna North, Alaska","time":1795805583858,"lon":-149.591,"lat":62.139,"depth":56.2},{"mag":1.86,"place":"57 km S of Kingston, Nevada","time":1795805988562,"lon":-117.0305,"lat":38.6948,"depth":3.9858},{"mag":1.29,"place":"2 km NNE of The Geysers, CA","time":1795806817660,"lon":-122.750831604004,"lat":38.7988319396973,"depth":1.12000000476837},{"mag":0.8,"place":"84 km NNW of Karluk, Alaska","time":1795806853748,"lon":-154.971,"lat":58.277,"depth":5},{"mag":1.8,"place":"79 km NW of Aleneva, Alaska","time":1795807606133,"lon":-153.863,"lat":58.562,"depth":4.1},{"mag":2.3,"place":"67 km ENE of Ouzinkie, Alaska","time":1795807986678,"lon":-151.518,"lat":58.23,"depth":17.4},{"mag":0.84,"place":"18 km NE of Thermal, CA","time":1795808392920,"lon":-115.992,"lat":33.752,"depth":1.71},{"mag":0.59,"place":"16 km W of Searles Valley, CA","time":1795808779860,"lon":-117.58567,"lat":35.77933,"depth":2.73},{"mag":3.58,"place":"24 km SSW of Boca de Yuma, Dominican Republic","time":1795810126850,"lon":-68.7018,"lat":18.1745,"depth":74},{"mag":1.1,"place":"52 km NW of Karluk, Alaska","time":1795810151071,"lon":-155.062,"lat":57.913,"depth":25.7},{"mag":-1,"place":"64 km W of Tyonek, Alaska","time":1795810178090,"lon":-152.309333333333,"lat":61.175,"depth":4.26},{"mag":0.76,"place":"13 km NW of The Geysers, CA","time":1795810663300,"lon":-122.877830505371,"lat":38.8414993286133,"depth":2.70000004768372},{"mag":-0.68,"place":"87 km NNW of Karluk, Alaska","time":1795810906130,"lon":-154.991833333333,"lat":58.2968333333333,"depth":3.08},{"mag":0.81,"place":"6 km NNE of Lake Henshaw, CA","time":1795811711430,"lon":-116.74333,"lat":33.2885,"depth":13.85},{"mag":2.4,"place":"57 km WNW of Ninilchik, Alaska","time":1795811962846,"lon":-152.68,"lat":60.163,"depth":114.3},{"mag":3.3,"place":"19 km NNE of Willow, Alaska","time":1795812914936,"lon":-149.96,"lat":61.918,"depth":5.6},{"mag":0.85,"place":"7 km NW of The Geysers, CA","time":1795812935300,"lon":-122.814498901367,"lat":38.8173332214355,"depth":2.92000007629395},{"mag":1.93,"place":"52 km W of Hawaiian Ocean View, Hawaii","time":1795813116550,"lon":-156.260833740234,"lat":19.0790004730225,"depth":7.3899998664856},{"mag":-0.66,"place":"63 km ENE of Pedro Bay, Alaska","time":1795813690380,"lon":-153.058166666667,"lat":60.0113333333333,"depth":-2.15},{"mag":0.72,"place":"8 km NW of The Geysers, CA","time":1795813715450,"lon":-122.82250213623,"lat":38.8258323669434,"depth":1.66999995708466},{"mag":1.92,"place":"10 km NW of Pinnacles, CA","time":1795813822880,"lon":-121.228996276855,"lat":36.5919990539551,"depth":3.79999995231628},{"mag":0.7,"place":"11 km NW of The Geysers, CA","time":1795813878140,"lon":-122.848831176758,"lat":38.8474998474121,"depth":2.03999996185303},{"mag":1.49,"place":"10 km NW of Pinnacles, CA","time":1795813911420,"lon":-121.214836120605,"lat":36.5989990234375,"depth":6.21999979019165},{"mag":0.4,"place":"84 km NW of Ninilchik, Alaska","time":1795814097151,"lon":-152.884,"lat":60.511,"depth":6.4},{"mag":1.5,"place":"34 km NE of Rampart, Alaska","time":1795814153672,"lon":-149.743,"lat":65.762,"depth":5},{"mag":1.8,"place":"19 km NNE of Willow, Alaska","time":1795814365716,"lon":-149.922,"lat":61.917,"depth":14.4},{"mag":1.3,"place":"78 km NW of Aleneva, Alaska","time":1795814478875,"lon":-153.877,"lat":58.542,"depth":5},{"mag":1.9,"place":"33 km NW of Glacier View, Alaska","time":1795814563093,"lon":-148.006,"lat":62.053,"depth":20},{"mag":0.4,"place":"67 km WNW of Beluga, Alaska","time":1795815183655,"lon":-152.272,"lat":61.329,"depth":5},{"mag":1.4,"place":"75 km NW of Aleneva, Alaska","time":1795815594051,"lon":-153.811,"lat":58.548,"depth":5},{"mag":0.69,"place":"7 km NW of The Geysers, CA","time":1795816020030,"lon":-122.807998657227,"lat":38.8266677856445,"depth":0.150000005960464},{"mag":4.5,"place":"Izu Islands, Japan region","time":1795816048211,"lon":140.3307,"lat":31.1518,"depth":10},{"mag":2.5,"place":"5 km WNW of Laconia, New Hampshire","time":1795816479854,"lon":-71.5339,"lat":43.5472,"depth":9.582},{"mag":1.15,"place":"19 km NNE of Indio, CA","time":1795818254970,"lon":-116.16783,"lat":33.888,"depth":6.18},{"mag":2.38,"place":"5 km NW of Pinnacles, CA","time":1795818338130,"lon":-121.187835693359,"lat":36.5658340454102,"depth":4.73999977111816},{"mag":3.51,"place":"21 km SSW of Silver Peak, Nevada","time":1795818475801,"lon":-117.6843,"lat":37.563,"depth":4.0396},{"mag":1.54,"place":"7 km NW of Pinnacles, CA","time":1795819386320,"lon":-121.204330444336,"lat":36.5683326721191,"depth":3.14000010490417},{"mag":2.9,"place":"23 km N of Fishhook, Alaska","time":1795820146923,"lon":-149.23,"lat":61.959,"depth":15.1},{"mag":3.3,"place":"19 km SSW of Pinehill, New Mexico","time":1795820493029,"lon":-108.5239,"lat":34.855,"depth":5},{"mag":1.6,"place":"78 km NNW of Karluk, Alaska","time":1795821074751,"lon":-154.876,"lat":58.24,"depth":10.9},{"mag":1.85,"place":"27 km NNE of Montecito, CA","time":1795821303210,"lon":-119.47,"lat":34.642,"depth":1.09},{"mag":0.48,"place":"56 km SSW of Skwentna, Alaska","time":1795822024660,"lon":-151.8655,"lat":61.5341666666667,"depth":10.89},{"mag":1.46,"place":"26 km NW of Ocotillo, CA","time":1795822195210,"lon":-116.21867,"lat":32.87567,"depth":11.31},{"mag":1.83,"place":"3 km S of Lake View Terrace, CA","time":1795822607200,"lon":-118.36333,"lat":34.2495,"depth":10.73},{"mag":1.7,"place":"8 km W of Cobb, CA","time":1795822893670,"lon":-122.81566619873,"lat":38.8349990844727,"depth":1.64999997615814},{"mag":4,"place":"51 km SW of Gorontalo, Indonesia","time":1795822913872,"lon":122.7,"lat":0.2415,"depth":316.637},{"mag":-0.88,"place":"74 km NW of Ninilchik, Alaska","time":1795823035860,"lon":-152.698,"lat":60.483,"depth":3.52},{"mag":1.34,"place":"3 km W of Cobb, CA","time":1795823092050,"lon":-122.762001037598,"lat":38.820499420166,"depth":2.02999997138977},{"mag":2.1,"place":"75 km WSW of Cantwell, Alaska","time":1795823356453,"lon":-150.391,"lat":63.194,"depth":113.4},{"mag":2.58,"place":"6 km NW of Pinnacles, CA","time":1795823394580,"lon":-121.189331054688,"lat":36.5658340454102,"depth":5.30000019073486},{"mag":2.48,"place":"6 km NW of Pinnacles, CA","time":1795823601610,"lon":-121.186668395996,"lat":36.5678329467773,"depth":5.26999998092651},{"mag":2.7,"place":"51 km NE of Pedro Bay, Alaska","time":1795823950487,"lon":-153.395,"lat":60.085,"depth":167.1},{"mag":3.1,"place":"17 km S of Nixon, Texas","time":1795824089482,"lon":-97.769,"lat":29.111,"depth":6.8255},{"mag":1.08,"place":"8 km W of Cobb, CA","time":1795824252330,"lon":-122.81600189209,"lat":38.8354988098145,"depth":2.10999989509583},{"mag":1.96,"place":"3 km NNE of P\u0101hala, Hawaii","time":1795824287970,"lon":-155.46549987793,"lat":19.2283325195312,"depth":28.8400001525879},{"mag":3.16,"place":"69 km N of Tierras Nuevas Poniente, Puerto Rico","time":1795824363820,"lon":-66.4423333333333,"lat":19.091,"depth":23.38},{"mag":2.21,"place":"8 km NW of San Francisco Zoo, CA","time":1795824947360,"lon":-122.579170227051,"lat":37.7784996032715,"depth":9.42000007629395},{"mag":1.7,"place":"85 km NW of Karluk, Alaska","time":1795824950651,"lon":-155.335,"lat":58.177,"depth":3.1},{"mag":4.4,"place":"Volcano Islands, Japan region","time":1795825219976,"lon":142.7746,"lat":22.0658,"depth":295.053},{"mag":1.5,"place":"12 km E of Fox, Alaska","time":1795826435411,"lon":-147.352,"lat":64.975,"depth":3.2},{"mag":2.19,"place":"5 km WNW of Pinnacles, CA","time":1795826572170,"lon":-121.192832946777,"lat":36.5571670532227,"depth":4.3899998664856},{"mag":0.84,"place":"3 km WSW of Anza, CA","time":1795826813610,"lon":-116.7045,"lat":33.53833,"depth":6.12},{"mag":1.21,"place":"26 km NW of Ocotillo, CA","time":1795826967200,"lon":-116.21867,"lat":32.87517,"depth":11.85},{"mag":1.6,"place":"15 km SSW of Salcha, Alaska","time":1795827297446,"lon":-146.986,"lat":64.391,"depth":6.4},{"mag":2.01,"place":"10 km NW of Pinnacles, CA","time":1795827422390,"lon":-121.21199798584,"lat":36.5999984741211,"depth":7.53999996185303},{"mag":0.7,"place":"86 km NW of Karluk, Alaska","time":1795827691924,"lon":-155.387,"lat":58.167,"depth":5},{"mag":1.5,"place":"61 km WSW of Anchor Point, Alaska","time":1795828107471,"lon":-152.889,"lat":59.622,"depth":86.6},{"mag":4.8,"place":"167 km N of Hicks Bay, New Zealand","time":1795828125950,"lon":178.3785,"lat":-36.0927,"depth":10},{"mag":1.9,"place":"11 km NE of Susitna North, Alaska","time":1795828268627,"lon":-149.695,"lat":62.238,"depth":55},{"mag":1.7,"place":"41 km WSW of Salamatof, Alaska","time":1795828608135,"lon":-152.036,"lat":60.506,"depth":85.4},{"mag":5.1,"place":"73 km NNW of Ph\u00f4ngsali, Laos","time":1795828662722,"lon":101.7463,"lat":22.2546,"depth":10},{"mag":0.44,"place":"6 km N of Lake Henshaw, CA","time":1795828742080,"lon":-116.76983,"lat":33.2955,"depth":11},{"mag":0.97,"place":"2 km WNW of The Geysers, CA","time":1795828989700,"lon":-122.780670166016,"lat":38.7883338928223,"depth":2.29999995231628},{"mag":1.3,"place":"57 km NE of King Cove, Alaska","time":1795829803857,"lon":-161.783,"lat":55.472,"depth":34.6},{"mag":4.7,"place":"130 km NE of Bitung, Indonesia","time":1795829806461,"lon":125.9667,"lat":2.2665,"depth":55.237},{"mag":2.48,"place":"2 km NNE of The Geysers, CA","time":1795830148640,"lon":-122.751831054688,"lat":38.7933349609375,"depth":0.879999995231628},{"mag":0.97,"place":"2 km N of The Geysers, CA","time":1795830182620,"lon":-122.752998352051,"lat":38.7910003662109,"depth":0.310000002384186},{"mag":1.42,"place":"2 km N of The Geysers, CA","time":1795830196750,"lon":-122.752998352051,"lat":38.7924995422363,"depth":0.620000004768372},{"mag":2.1,"place":"12 km ENE of Tatitlek, Alaska","time":1795830253984,"lon":-146.475,"lat":60.917,"depth":3.8},{"mag":0.8,"place":"85 km NNW of Karluk, Alaska","time":1795830863330,"lon":-154.99,"lat":58.281,"depth":5},{"mag":1.02,"place":"7 km WNW of Cobb, CA","time":1795830971620,"lon":-122.799835205078,"lat":38.8348350524902,"depth":2.05999994277954},{"mag":1.7,"place":"34 km SSE of Denali National Park, Alaska","time":1795831146336,"lon":-151.506,"lat":63.249,"depth":5},{"mag":1.42,"place":"2 km N of The Geysers, CA","time":1795831599300,"lon":-122.752166748047,"lat":38.7944984436035,"depth":0.730000019073486},{"mag":5.2,"place":"93 km W of San Antonio de los Cobres, Argentina","time":1795832705520,"lon":-67.2363,"lat":-24.299,"depth":174.617},{"mag":1.7,"place":"4 km E of Ninilchik, Alaska","time":1795832779329,"lon":-151.586,"lat":60.046,"depth":67.1},{"mag":1.6,"place":"76 km NNW of Karluk, Alaska","time":1795833021922,"lon":-154.835,"lat":58.227,"depth":1.5},{"mag":2,"place":"48 km NNE of Yakutat, Alaska","time":1795833429534,"lon":-139.493,"lat":59.965,"depth":5.9},{"mag":0.99,"place":"8 km W of Cobb, CA","time":1795833855370,"lon":-122.818336486816,"lat":38.8354988098145,"depth":1.86000001430511},{"mag":0.78,"place":"13 km NW of The Geysers, CA","time":1795834015190,"lon":-122.872497558594,"lat":38.8559989929199,"depth":15.3699998855591},{"mag":2,"place":"3 km NNE of Anchor Point, Alaska","time":1795834063446,"lon":-151.811,"lat":59.809,"depth":52},{"mag":4.6,"place":"26 km NNW of Cuya, Chile","time":1795834535595,"lon":-70.2869,"lat":-18.945,"depth":78.805},{"mag":3.1,"place":"207 km SE of Chiniak, Alaska","time":1795834747178,"lon":-149.692,"lat":56.395,"depth":10},{"mag":1.04,"place":"11 km NW of The Geysers, CA","time":1795834770440,"lon":-122.847503662109,"lat":38.84716796875,"depth":1.28999996185303},{"mag":1.71,"place":"12 km ESE of P\u0101hala, Hawaii","time":1795835244840,"lon":-155.364166259766,"lat":19.166166305542,"depth":27.5799999237061},{"mag":4.2,"place":"216 km NNW of Kuril\u2019sk, Russia","time":1795835308526,"lon":146.9156,"lat":47.0585,"depth":357.811},{"mag":1.87,"place":"1 km SSE of P\u0101hala, Hawaii","time":1795835818380,"lon":-155.475006103516,"lat":19.1898326873779,"depth":30.7600002288818},{"mag":1.9,"place":"29 km N of Skwentna, Alaska","time":1795836472744,"lon":-151.456,"lat":62.25,"depth":89.9},{"mag":3.24,"place":"10 km SSW of San Lucas, CA","time":1795836808880,"lon":-121.045669555664,"lat":36.0408325195312,"depth":8.1899995803833},{"mag":1.8,"place":"6 km NNE of Meadow Lakes, Alaska","time":1795836987386,"lon":-149.554,"lat":61.682,"depth":36.3},{"mag":2.8,"place":"22 km NNE of Susitna North, Alaska","time":1795837606520,"lon":-149.644,"lat":62.338,"depth":56.3},{"mag":2.21,"place":"3 km ESE of Hayward, CA","time":1795837773950,"lon":-122.045501708984,"lat":37.6328315734863,"depth":7.73000001907349},{"mag":0.81,"place":"11 km NW of The Geysers, CA","time":1795837811670,"lon":-122.847999572754,"lat":38.8463325500488,"depth":1.61000001430511},{"mag":0.49,"place":"3 km SW of Anza, CA","time":1795837848800,"lon":-116.7035,"lat":33.53817,"depth":5.81},{"mag":1.32,"place":"11 km NW of The Geysers, CA","time":1795838289370,"lon":-122.84716796875,"lat":38.8465003967285,"depth":1.28999996185303},{"mag":1.53,"place":"11 km WNW of Cobb, CA","time":1795838421960,"lon":-122.848663330078,"lat":38.8501663208008,"depth":1.5},{"mag":0.81,"place":"11 km NW of The Geysers, CA","time":1795838459360,"lon":-122.847831726074,"lat":38.8473320007324,"depth":1.22000002861023},{"mag":0.72,"place":"11 km NW of The Geysers, CA","time":1795838481780,"lon":-122.847503662109,"lat":38.8478317260742,"depth":1.5900000333786},{"mag":0.43,"place":"11 km WNW of Cobb, CA","time":1795838648370,"lon":-122.845664978027,"lat":38.8481674194336,"depth":1.4099999666214},{"mag":1.29,"place":"11 km WNW of Cobb, CA","time":1795838676690,"lon":-122.845832824707,"lat":38.8489990234375,"depth":1.22000002861023},{"mag":0.62,"place":"11 km NW of The Geysers, CA","time":1795838924320,"lon":-122.846832275391,"lat":38.8468322753906,"depth":1.30999994277954},{"mag":0.89,"place":"11 km WNW of Cobb, CA","time":1795839395820,"lon":-122.847503662109,"lat":38.8488349914551,"depth":1.48000001907349},{"mag":0.72,"place":"11 km NW of The Geysers, CA","time":1795839409550,"lon":-122.848503112793,"lat":38.848331451416,"depth":1.19000005722046},{"mag":2.2,"place":"44 km E of Knik River, Alaska","time":1795839476952,"lon":-148.073,"lat":61.426,"depth":0.2},{"mag":0.72,"place":"11 km NW of The Geysers, CA","time":1795839639700,"lon":-122.84716796875,"lat":38.8468322753906,"depth":0.889999985694885},{"mag":1.2,"place":"92 km WNW of Karluk, Alaska","time":1795839908454,"lon":-155.893,"lat":57.894,"depth":16.6},{"mag":1.4,"place":"92 km WNW of Karluk, Alaska","time":1795839992648,"lon":-155.883,"lat":57.888,"depth":18.9},{"mag":2.1,"place":"45 km E of Knik River, Alaska","time":1795840290599,"lon":-148.078,"lat":61.398,"depth":0.2},{"mag":1.9,"place":"38 km NW of Aleneva, Alaska","time":1795840361540,"lon":-153.326,"lat":58.322,"depth":62.2},{"mag":0.67,"place":"11 km WNW of Cobb, CA","time":1795840411280,"lon":-122.848831176758,"lat":38.8501663208008,"depth":1.77999997138977},{"mag":2.49,"place":"14 km NNW of Puako, Hawaii","time":1795840417000,"lon":-155.874160766602,"lat":20.095832824707,"depth":23.4099998474121},{"mag":0.28,"place":"11 km WNW of Cobb, CA","time":1795840687490,"lon":-122.844665527344,"lat":38.849666595459,"depth":1.82000005245209},{"mag":0.31,"place":"10 km NW of The Geysers, CA","time":1795840737420,"lon":-122.84700012207,"lat":38.8381652832031,"depth":3.28999996185303},{"mag":0.7,"place":"11 km NW of The Geysers, CA","time":1795840999600,"lon":-122.848831176758,"lat":38.8440017700195,"depth":1.46000003814697},{"mag":1.6,"place":"34 km E of Denali National Park, Alaska","time":1795841020383,"lon":-151.021,"lat":63.526,"depth":0.9},{"mag":0.66,"place":"9 km NW of The Geysers, CA","time":1795841901430,"lon":-122.841835021973,"lat":38.8238334655762,"depth":1.66999995708466},{"mag":0.6,"place":"85 km NW of Karluk, Alaska","time":1795842077867,"lon":-155.347,"lat":58.176,"depth":5},{"mag":1.06,"place":"3 km WNW of The Geysers, CA","time":1795842193490,"lon":-122.792663574219,"lat":38.7901649475098,"depth":1.37000000476837},{"mag":2.07,"place":"9 km SSW of Laytonville, CA","time":1795842390360,"lon":-123.505165100098,"lat":39.6098327636719,"depth":8.22000026702881},{"mag":2.8,"place":"167 km SSW of Akhiok, Alaska","time":1795843452195,"lon":-155.284,"lat":55.573,"depth":73.3},{"mag":1.22,"place":"11 km SSW of Idyllwild, CA","time":1795844612140,"lon":-116.75767,"lat":33.64967,"depth":13.85},{"mag":0.55,"place":"12 km NE of Julian, CA","time":1795844905590,"lon":-116.51167,"lat":33.1545,"depth":6.1},{"mag":1.4,"place":"7 km NNE of Boonville, CA","time":1795844998430,"lon":-123.329002380371,"lat":39.0666656494141,"depth":6.8899998664856},{"mag":2.3,"place":"57 km NNE of Chase, Alaska","time":1795845329256,"lon":-149.719,"lat":62.933,"depth":64.2},{"mag":3.25,"place":"17 km WNW of H\u0101w\u012b, Hawaii","time":1795845426990,"lon":-155.980333333333,"lat":20.3251666666667,"depth":31.39},{"mag":1.44,"place":"2 km E of The Geysers, CA","time":1795845993010,"lon":-122.738502502441,"lat":38.7750015258789,"depth":0.889999985694885},{"mag":4,"place":"10 km WSW of Point MacKenzie, Alaska","time":1795846302401,"lon":-150.163,"lat":61.333,"depth":39.5},{"mag":1.6,"place":"89 km WNW of Karluk, Alaska","time":1795847253449,"lon":-155.843,"lat":57.886,"depth":6.1},{"mag":2.47,"place":"14 km NE of Milford, Utah","time":1795847360850,"lon":-112.914,"lat":38.5083333333333,"depth":2.26},{"mag":2.2,"place":"64 km NNE of Chickaloon, Alaska","time":1795847907102,"lon":-148.196,"lat":62.363,"depth":21.7},{"mag":2.3,"place":"68 km ENE of Pedro Bay, Alaska","time":1795848811948,"lon":-153.042,"lat":60.084,"depth":134.5},{"mag":0.8,"place":"66 km WNW of Beluga, Alaska","time":1795849548408,"lon":-152.228,"lat":61.374,"depth":5},{"mag":2.7,"place":"34 km SE of Malaga, New Mexico","time":1795849848993,"lon":-103.8251,"lat":31.9967,"depth":8.254},{"mag":2.33,"place":"14 km NE of Milford, Utah","time":1795851005090,"lon":-112.916166666667,"lat":38.5021666666667,"depth":2.31},{"mag":1.4,"place":"70 km SE of Pope-Vannoy Landing, Alaska","time":1795851425856,"lon":-153.603,"lat":59.112,"depth":89.5},{"mag":1.04,"place":"11 km NW of The Geysers, CA","time":1795851736400,"lon":-122.84700012207,"lat":38.8478317260742,"depth":1.16999995708466},{"mag":0.77,"place":"7 km NW of The Geysers, CA","time":1795851943290,"lon":-122.81950378418,"lat":38.8175010681152,"depth":0.529999971389771},{"mag":1.8,"place":"23 km ENE of Point Possession, Alaska","time":1795852009726,"lon":-150.292,"lat":61.003,"depth":40.4},{"mag":1.09,"place":"25 km NNW of Ojai, CA","time":1795852073220,"lon":-119.366,"lat":34.64567,"depth":9.93},{"mag":2.2,"place":"41 km NE of Chase, Alaska","time":1795852282575,"lon":-149.527,"lat":62.715,"depth":66.6},{"mag":2.3,"place":"15 km NE of Milford, Utah","time":1795852305450,"lon":-112.907,"lat":38.5071666666667,"depth":2.88},{"mag":1.28,"place":"4 km WSW of Colma, CA","time":1795852713690,"lon":-122.497169494629,"lat":37.6609992980957,"depth":9.60000038146973},{"mag":0.2,"place":"8 km WNW of Cobb, CA","time":1795852786530,"lon":-122.809997558594,"lat":38.8359985351562,"depth":1.91999995708466},{"mag":0.35,"place":"11 km WNW of The Geysers, CA","time":1795852819160,"lon":-122.868835449219,"lat":38.8301658630371,"depth":14.7600002288818},{"mag":0.65,"place":"11 km WNW of Cobb, CA","time":1795852837060,"lon":-122.846336364746,"lat":38.8506660461426,"depth":1.6599999666214},{"mag":0.91,"place":"11 km WNW of Cobb, CA","time":1795852872400,"lon":-122.846832275391,"lat":38.8499984741211,"depth":1.05999994277954},{"mag":1,"place":"15 km E of Ocotillo, CA","time":1795853606800,"lon":-115.833,"lat":32.75183,"depth":7.54},{"mag":4.5,"place":"154 km WSW of Banda Aceh, Indonesia","time":1795854638530,"lon":94.1555,"lat":4.7979,"depth":33.891},{"mag":1.48,"place":"8 km NW of The Geysers, CA","time":1795854886730,"lon":-122.81616973877,"lat":38.8308334350586,"depth":1.82000005245209},{"mag":1.92,"place":"0 km WNW of Pacoima, CA","time":1795855097090,"lon":-118.42333,"lat":34.26633,"depth":10.76},{"mag":3,"place":"15 km SSE of Pearsall, Texas","time":1795855113572,"lon":-99.036,"lat":28.763,"depth":7.913},{"mag":1.9,"place":"71 km ENE of Port Alsworth, Alaska","time":1795856436588,"lon":-153.066,"lat":60.346,"depth":155.4},{"mag":0.72,"place":"8 km NW of The Geysers, CA","time":1795857278380,"lon":-122.817337036133,"lat":38.8320007324219,"depth":1.62000000476837},{"mag":4.6,"place":"132 km E of Neiafu, Tonga","time":1795857400051,"lon":-172.7339,"lat":-18.5231,"depth":10},{"mag":1.4,"place":"40 km WNW of Central, Alaska","time":1795857449299,"lon":-145.627,"lat":65.693,"depth":5.3},{"mag":1.32,"place":"9 km NW of Pinnacles, CA","time":1795857545930,"lon":-121.21533203125,"lat":36.591667175293,"depth":2.0699999332428},{"mag":1.3,"place":"86 km NNW of Karluk, Alaska","time":1795857584225,"lon":-155.154,"lat":58.248,"depth":0.8},{"mag":1.7,"place":"20 km ENE of Willow, Alaska","time":1795858303050,"lon":-149.675,"lat":61.813,"depth":24.6},{"mag":0.75,"place":"2 km NW of The Geysers, CA","time":1795858460550,"lon":-122.768997192383,"lat":38.7898330688477,"depth":1.29999995231628},{"mag":1.06,"place":"6 km NW of The Geysers, CA","time":1795859317880,"lon":-122.796501159668,"lat":38.8221664428711,"depth":1.0900000333786},{"mag":1.86,"place":"17 km SW of Lamont, CA","time":1795859422460,"lon":-119.06433,"lat":35.171,"depth":13.13},{"mag":0.98,"place":"15 km SW of Olancha, CA","time":1795859732000,"lon":-118.10733,"lat":36.17633,"depth":9.11},{"mag":2.08,"place":"7 km NW of Pinnacles, CA","time":1795860385120,"lon":-121.202331542969,"lat":36.5713348388672,"depth":3.13000011444092},{"mag":2.13,"place":"4 km NW of Pinnacles, CA","time":1795861940030,"lon":-121.176666259766,"lat":36.560001373291,"depth":2.22000002861023},{"mag":1.09,"place":"6 km W of Cobb, CA","time":1795862607230,"lon":-122.793334960938,"lat":38.8261680603027,"depth":1.24000000953674},{"mag":2.5,"place":"30 km WNW of Jeffrey City, Wyoming","time":1795863206944,"lon":-108.1827,"lat":42.5833,"depth":5},{"mag":4.7,"place":"46 km S of Tobelo, Indonesia","time":1795864041794,"lon":127.9534,"lat":1.3146,"depth":161.068},{"mag":3.3,"place":"282 km ESE of Chiniak, Alaska","time":1795864250727,"lon":-147.9649,"lat":56.6557,"depth":10},{"mag":2.36,"place":"7 km WNW of Cobb, CA","time":1795866026420,"lon":-122.797668457031,"lat":38.8341674804688,"depth":2.11999988555908},{"mag":0.7,"place":"7 km WNW of Cobb, CA","time":1795866069280,"lon":-122.797668457031,"lat":38.8343315124512,"depth":1.89999997615814},{"mag":1.61,"place":"11 km NW of The Geysers, CA","time":1795866264060,"lon":-122.848503112793,"lat":38.848331451416,"depth":1.76999998092651},{"mag":0.2,"place":"7 km WNW of Cobb, CA","time":1795866288560,"lon":-122.797668457031,"lat":38.8358345031738,"depth":2.04999995231628},{"mag":0.72,"place":"7 km WNW of Cobb, CA","time":1795866294310,"lon":-122.796333312988,"lat":38.8361663818359,"depth":2.15000009536743},{"mag":1.05,"place":"7 km WNW of Cobb, CA","time":1795866364580,"lon":-122.799667358398,"lat":38.8376655578613,"depth":2.20000004768372},{"mag":2.19,"place":"7 km WNW of Cobb, CA","time":1795866618970,"lon":-122.797164916992,"lat":38.8338317871094,"depth":1.82000005245209},{"mag":0.63,"place":"7 km WNW of Cobb, CA","time":1795866748960,"lon":-122.798500061035,"lat":38.8356666564941,"depth":1.99000000953674},{"mag":0.51,"place":"7 km WNW of Cobb, CA","time":1795866780920,"lon":-122.797668457031,"lat":38.8363342285156,"depth":2.34999990463257},{"mag":1.08,"place":"7 km WNW of Cobb, CA","time":1795866798750,"lon":-122.797668457031,"lat":38.8354988098145,"depth":1.91999995708466},{"mag":1.03,"place":"7 km WNW of Cobb, CA","time":1795867251760,"lon":-122.796997070312,"lat":38.8366661071777,"depth":1.9099999666214},{"mag":0.44,"place":"6 km SSW of Idyllwild, CA","time":1795868309470,"lon":-116.73433,"lat":33.68883,"depth":15.08},{"mag":6.7,"place":"62 km NNW of Yelizovo, Russia","time":1795871707475,"lon":157.9928,"lat":53.7048,"depth":191},{"mag":2.98,"place":"16 km NNW of Hetch Hetchy Reservoir, CA","time":1795872258090,"lon":-119.827003479004,"lat":38.0901679992676,"depth":5.26000022888184},{"mag":2.13,"place":"2 km N of The Geysers, CA","time":1795872437020,"lon":-122.76016998291,"lat":38.7933349609375,"depth":0.920000016689301},{"mag":1.48,"place":"6 km N of Lake Henshaw, CA","time":1795872538880,"lon":-116.77533,"lat":33.29617,"depth":8.19},{"mag":1.74,"place":"4 km WSW of Colma, CA","time":1795872609850,"lon":-122.497497558594,"lat":37.6611671447754,"depth":9.47000026702881},{"mag":1.67,"place":"26 km NW of Ocotillo, CA","time":1795873890560,"lon":-116.2225,"lat":32.87333,"depth":10.54},{"mag":2.1,"place":"70 km WSW of Cantwell, Alaska","time":1795874308359,"lon":-150.316,"lat":63.233,"depth":101.1},{"mag":0.7,"place":"7 km WNW of Cobb, CA","time":1795874455960,"lon":-122.796836853027,"lat":38.836498260498,"depth":0.879999995231628},{"mag":2.3,"place":"57 km W of Hawaiian Ocean View, Hawaii","time":1795875629070,"lon":-156.310836791992,"lat":19.0620002746582,"depth":11.6499996185303},{"mag":1.79,"place":"3 km ESE of The Geysers, CA","time":1795875886280,"lon":-122.728500366211,"lat":38.7701683044434,"depth":0.920000016689301},{"mag":1.59,"place":"8 km WSW of Manhattan Beach, CA","time":1795876616410,"lon":-118.48383,"lat":33.85483,"depth":6.5},{"mag":1.05,"place":"4 km W of Cobb, CA","time":1795877041240,"lon":-122.765167236328,"lat":38.8235015869141,"depth":2.11999988555908},{"mag":2.4,"place":"44 km NNW of Petersville, Alaska","time":1795877589383,"lon":-151.062,"lat":62.872,"depth":112.3},{"mag":1.03,"place":"4 km W of Cobb, CA","time":1795878456130,"lon":-122.766502380371,"lat":38.8203315734863,"depth":2.0699999332428},{"mag":1.13,"place":"2 km SSE of Universal City, CA","time":1795878530930,"lon":-118.3405,"lat":34.12117,"depth":18.4},{"mag":1.6,"place":"45 km WNW of Happy Valley, Alaska","time":1795880397714,"lon":-152.473,"lat":60.111,"depth":82.9},{"mag":1.06,"place":"4 km W of Devore, CA","time":1795880931380,"lon":-117.4405,"lat":34.2255,"depth":13.08},{"mag":2,"place":"55 km S of Denali National Park, Alaska","time":1795881220735,"lon":-151.79,"lat":63.041,"depth":0},{"mag":1.4,"place":"22 km ESE of Chickaloon, Alaska","time":1795882949353,"lon":-148.114,"lat":61.687,"depth":17.2},{"mag":1.28,"place":"3 km SW of Crockett, CA","time":1795883324630,"lon":-122.234664916992,"lat":38.0366668701172,"depth":6.73000001907349},{"mag":1.07,"place":"16 km E of Ocotillo, CA","time":1795883664820,"lon":-115.82067,"lat":32.7545,"depth":11.75},{"mag":1.6,"place":"93 km ESE of Egegik, Alaska","time":1795884379249,"lon":-155.88,"lat":57.934,"depth":4.3},{"mag":5.5,"place":"189 km N of Hicks Bay, New Zealand","time":1795885804081,"lon":178.3801,"lat":-35.8894,"depth":10},{"mag":0.5,"place":"7 km SSW of Anza, CA","time":1795885925610,"lon":-116.70633,"lat":33.49383,"depth":13.45},{"mag":1.53,"place":"9 km NNW of Pinnacles, CA","time":1795886562800,"lon":-121.196334838867,"lat":36.6008338928223,"depth":4.98000001907349},{"mag":4.71,"place":"6 km WSW of Manhattan Beach, CA","time":1795887029840,"lon":-118.4625,"lat":33.85867,"depth":12.23},{"mag":3.03,"place":"7 km WSW of Hermosa Beach, CA","time":1795887264590,"lon":-118.4675,"lat":33.83833,"depth":21.02},{"mag":2.76,"place":"8 km WSW of Manhattan Beach, CA","time":1795887325130,"lon":-118.48517,"lat":33.8505,"depth":16.03}]}</script>
+<script>
+(function(){
+  if (!window.d3) {
+    document.getElementById('hint').textContent = 'Could not load the globe library (D3) from the CDN — check your connection and reload.';
+    return;
+  }
+  var DATA = JSON.parse(document.getElementById('quake-data').textContent);
+  var quakes = DATA.quakes.slice().sort(function(a,b){ return a.time - b.time; });
+  var T0 = quakes[0].time, T1 = quakes[quakes.length-1].time;
+  var TOTAL = quakes.length;
+
+  var wrap = document.getElementById('globe-wrap');
+  var svg = d3.select('#globe');
+  var tooltip = document.getElementById('tooltip');
+  var slider = document.getElementById('slider');
+  var playBtn = document.getElementById('play');
+  var clockEl = document.getElementById('clock');
+
+  var W = 0, H = 0, R = 0;
+  var rotation = [-100, -18, 0];
+  var autoRotate = true, lastInteract = 0;
+  var playing = true, speed = 1;
+  var playhead = T0;
+  var flashes = [];   // {q, t0} performance.now() start
+  var pinned = null;  // pinned quake
+
+  var BANDS = [
+    {label:'Under 2.0',  test:function(m){return m < 2;},   color:'#ffb347'},
+    {label:'2.0 – 2.9',  test:function(m){return m >= 2 && m < 3;}, color:'#ff8c1a'},
+    {label:'3.0 – 3.9',  test:function(m){return m >= 3 && m < 4;}, color:'#ff6a00'},
+    {label:'4.0 – 4.9',  test:function(m){return m >= 4 && m < 5;}, color:'#ff4500'},
+    {label:'5.0 and over', test:function(m){return m >= 5;}, color:'#ff2d2d'}
+  ];
+  function bandColor(m){ for (var i=0;i<BANDS.length;i++) if (BANDS[i].test(m)) return BANDS[i].color; return '#ffb347'; }
+  function radius(m){ return Math.max(2, Math.min(9, 1.6 + (m + 1) * 0.95)); }
+
+  var projection = d3.geoOrthographic().rotate(rotation).clipAngle(90);
+  var path = d3.geoPath(projection);
+  var graticule = d3.geoGraticule10();
+
+  var gSphere, gLand, gQuakes, gFlash;
+  function size(){
+    var r = wrap.getBoundingClientRect();
+    W = Math.max(320, r.width); H = Math.max(380, r.height);
+    svg.attr('width', W).attr('height', H);
+    R = Math.min(W, H) / 2 - 14;
+    projection.scale(R).translate([W/2, H/2]);
+    if (gSphere) {
+      gSphere.select('.sphere').attr('cx', W/2).attr('cy', H/2).attr('r', R);
+    }
+  }
+
+  var land = null;
+  fetch('https://cdn.jsdelivr.net/npm/world-atlas@2/land-110m.json')
+    .then(function(r){ return r.json(); })
+    .then(function(world){
+      land = topojson.feature(world, world.objects.land);
+      drawLand();
+    })
+    .catch(function(){ /* globe still works without land outlines */ });
+
+  function drawLand(){
+    if (!gLand || !land) return;
+    var p = gLand.selectAll('path').data([land]);
+    p.enter().append('path')
+      .attr('fill','#1b2a3a').attr('stroke','#31445c').attr('stroke-width',0.5);
+    gLand.selectAll('path').attr('d', path);
+  }
+
+  function fmtTime(ms){
+    var d = new Date(ms);
+    function p(n){ return (n<10?'0':'')+n; }
+    return p(d.getUTCHours())+':'+p(d.getUTCMinutes())+' UTC '+
+      d.getUTCDate()+' Nov '+(d.getUTCFullYear());
+  }
+  function fmtShort(ms){
+    var d = new Date(ms);
+    function p(n){ return (n<10?'0':'')+n; }
+    return p(d.getUTCHours())+':'+p(d.getUTCMinutes());
+  }
+
+  function visible(q){
+    var c = [-rotation[0], -rotation[1]];
+    return d3.geoDistance([q.lon, q.lat], c) < Math.PI/2 - 0.02;
+  }
+  function limbFade(q){
+    var c = [-rotation[0], -rotation[1]];
+    var d = d3.geoDistance([q.lon, q.lat], c);
+    var edge = Math.PI/2;
+    if (d > edge - 0.18) return Math.max(0.15, (edge - d) / 0.18);
+    return 1;
+  }
+
+  function shownQuakes(){ return quakes.filter(function(q){ return q.time <= playhead; }); }
+
+  function render(){
+    projection.rotate(rotation);
+    // sphere + graticule (persistent elements, updated in place)
+    gSphere.select('.grat').attr('d', path(graticule));
+    drawLand();
+    // quakes
+    var shown = shownQuakes();
+    var pts = gQuakes.selectAll('circle').data(shown.filter(visible), function(q){ return q.time + '|' + q.lon; });
+    pts.enter().append('circle')
+      .attr('r', function(q){ return radius(q.mag); })
+      .attr('fill', function(q){ return bandColor(q.mag); })
+      .attr('stroke','#07090d').attr('stroke-width',0.6)
+      .style('cursor','pointer')
+      .on('mouseenter', function(e, q){ showTip(e, q); })
+      .on('mousemove', function(e){ moveTip(e); })
+      .on('mouseleave', function(){ if (!pinned) tooltip.style.display = 'none'; })
+      .on('click', function(e, q){ e.stopPropagation(); pinTip(q); });
+    pts.attr('cx', function(q){ return projection([q.lon, q.lat])[0]; })
+       .attr('cy', function(q){ return projection([q.lon, q.lat])[1]; })
+       .attr('opacity', function(q){ return limbFade(q); });
+    pts.exit().remove();
+    // flashes
+    var now = performance.now();
+    flashes = flashes.filter(function(f){ return now - f.t0 < 1500; });
+    var fr = gFlash.selectAll('circle').data(flashes, function(f){ return f.q.time + '|' + f.q.lon; });
+    fr.enter().append('circle').attr('fill','none').attr('stroke','#ff7a1a').attr('stroke-width',2);
+    fr.attr('cx', function(f){ var p = projection([f.q.lon, f.q.lat]); return p ? p[0] : -100; })
+      .attr('cy', function(f){ var p = projection([f.q.lon, f.q.lat]); return p ? p[1] : -100; })
+      .attr('r', function(f){ var k = (now - f.t0) / 1500; return 3 + k * 15; })
+      .attr('opacity', function(f){ return 0.95 * (1 - (now - f.t0) / 1500); });
+    fr.exit().remove();
+    updateStats(shown);
+  }
+
+  function updateStats(shown){
+    document.getElementById('st-shown').textContent = shown.length + ' / ' + TOTAL;
+    var mx = shown.length ? Math.max.apply(null, shown.map(function(q){ return q.mag; })) : null;
+    document.getElementById('st-max').textContent = mx === null ? '—' : 'M ' + mx.toFixed(1);
+    document.getElementById('st-window').textContent = fmtShort(T0) + ' → ' + fmtShort(playhead) + ' UTC';
+    var bandsEl = document.getElementById('bands');
+    bandsEl.innerHTML = BANDS.map(function(b){
+      var n = shown.filter(function(q){ return b.test(q.mag); }).length;
+      return '<div class="band"><span class="chip" style="background:'+b.color+'"></span>'+b.label+'<span class="n">'+n+'</span></div>';
+    }).join('');
+    var last = shown[shown.length-1];
+    document.getElementById('latest-body').innerHTML = last
+      ? '<b>M ' + last.mag.toFixed(1) + '</b> — ' + escapeHtml(last.place) +
+        '<br><span style="color:var(--muted)">' + fmtTime(last.time) + ' · depth ' + last.depth + ' km</span>'
+      : '—';
+    clockEl.innerHTML = fmtTime(playhead) + '<small>UTC · 24-hour window · drag slider to scrub</small>';
+    slider.value = Math.round((playhead - T0) / (T1 - T0) * 1000);
+  }
+
+  function escapeHtml(s){ return String(s).replace(/[&<>"]/g, function(c){ return {'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]; }); }
+
+  function tipHtml(q){
+    return '<div class="t-mag">M ' + q.mag.toFixed(2) + '</div>' +
+      '<div class="t-place">' + escapeHtml(q.place) + '</div>' +
+      '<div class="t-meta">' + fmtTime(q.time) + '<br>Depth ' + q.depth + ' km · ' +
+      q.lat.toFixed(2) + '°, ' + q.lon.toFixed(2) + '°</div>';
+  }
+  function showTip(e, q){
+    tooltip.innerHTML = tipHtml(q);
+    tooltip.style.display = 'block';
+    moveTip(e);
+  }
+  function moveTip(e){
+    var r = wrap.getBoundingClientRect();
+    var x = e.clientX - r.left + 14, y = e.clientY - r.top + 14;
+    if (x + 280 > r.width) x = e.clientX - r.left - 294;
+    tooltip.style.left = x + 'px';
+    tooltip.style.top = y + 'px';
+  }
+  function pinTip(q){
+    pinned = q;
+    tooltip.innerHTML = tipHtml(q) + '<div class="t-meta">Pinned — click elsewhere to dismiss</div>';
+    tooltip.style.display = 'block';
+  }
+  svg.on('click', function(){ pinned = null; tooltip.style.display = 'none'; });
+
+  // drag to spin
+  var drag = d3.drag()
+    .on('start', function(){ autoRotate = false; lastInteract = performance.now(); })
+    .on('drag', function(e){
+      rotation[0] += e.dx * 0.25;
+      rotation[1] = Math.max(-75, Math.min(75, rotation[1] - e.dy * 0.25));
+      lastInteract = performance.now();
+    })
+    .on('end', function(){ lastInteract = performance.now(); });
+  svg.call(drag);
+
+  // controls
+  playBtn.addEventListener('click', function(){
+    if (playhead >= T1) { playhead = T0; flashes = []; }
+    playing = !playing;
+    playBtn.textContent = playing ? '❚❚ Pause' : '▶ Play';
+    playBtn.classList.toggle('primary', playing);
+  });
+  slider.addEventListener('input', function(){
+    playing = false;
+    playBtn.textContent = '▶ Play';
+    playBtn.classList.remove('primary');
+    playhead = T0 + (slider.value / 1000) * (T1 - T0);
+    flashes = [];
+  });
+  document.querySelectorAll('.speed button').forEach(function(b){
+    b.addEventListener('click', function(){
+      speed = parseFloat(b.dataset.speed);
+      document.querySelectorAll('.speed button').forEach(function(x){ x.classList.remove('on'); });
+      b.classList.add('on');
+    });
+  });
+
+  // main loop
+  var lastT = performance.now();
+  var lastHead = playhead;
+  function tick(now){
+    var dt = Math.min(100, now - lastT); lastT = now;
+    if (playing && playhead < T1) {
+      var prev = playhead;
+      playhead = Math.min(T1, playhead + dt * speed * (T1 - T0) / 60000);
+      for (var i = 0; i < quakes.length; i++) {
+        if (quakes[i].time > prev && quakes[i].time <= playhead) flashes.push({q: quakes[i], t0: now});
+      }
+      if (playhead >= T1) {
+        playing = false;
+        playBtn.textContent = '↺ Replay';
+        playBtn.classList.remove('primary');
+      }
+    }
+    if (autoRotate === false && now - lastInteract > 3000) autoRotate = true;
+    if (autoRotate) rotation[0] += 0.012;
+    render();
+    requestAnimationFrame(tick);
+  }
+
+  function init(){
+    size();
+    gSphere = svg.append('g');
+    gSphere.append('circle').attr('class','sphere')
+      .attr('cx', W/2).attr('cy', H/2).attr('r', R)
+      .attr('fill','#0b1220').attr('stroke','#223349').attr('stroke-width',1);
+    gSphere.append('path').attr('class','grat')
+      .attr('fill','none').attr('stroke','#1a2839').attr('stroke-width',0.5);
+    gLand = svg.append('g');
+    gQuakes = svg.append('g');
+    gFlash = svg.append('g');
+    window.addEventListener('resize', function(){ size(); });
+    requestAnimationFrame(tick);
+  }
+  init();
+})();
+</script>
+</body>
+</html>
