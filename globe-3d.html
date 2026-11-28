@@ -399,6 +399,13 @@ document.getElementById("foot").innerHTML =
 
 buildGlobe();
 setWindow(windowStart);
+// start in the continuous 2-hour loop — the full 24 hours is one press of Play away
+playhead = loopStart;
+replayStart = loopStart;
+speed = LOOP_SPEED;
+playing = true;
+applyPlayhead();
+updateReadout();
 window.__quakeGlobe = { pulses, markers,
   get playhead() { return playhead; }, get windowStart() { return windowStart; } };
 </script>
