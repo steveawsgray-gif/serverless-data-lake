@@ -185,8 +185,8 @@ function setQuakes(data) {
     globeGroup.add(m);
     markers.push(m);
   }
-  const ringGeo = new THREE.RingGeometry(0.85, 1, 40);
-  for (const q of data.filter(d => d.mag >= 4.5)) {
+  const ringGeo = new THREE.RingGeometry(0.7, 1, 40);
+  for (const q of data.filter(d => d.mag >= 4.0)) {
     const b = band(q.mag);
     const mat = new THREE.MeshBasicMaterial({ color: b.c, transparent: true, opacity: 0.7,
       side: THREE.DoubleSide, depthWrite: false });
@@ -194,7 +194,7 @@ function setQuakes(data) {
     const pos = latLonToVec(q.lat, q.lon, 1.01);
     ring.position.copy(pos);
     ring.lookAt(pos.clone().multiplyScalar(2));
-    const base = 0.012 + q.mag * 0.006;
+    const base = 0.02 + q.mag * 0.008;
     ring.scale.setScalar(base);
     ring.userData = { base, phase: Math.random() * Math.PI * 2, born: q.t };
     ring.visible = q.t <= playhead;
@@ -305,7 +305,7 @@ function buildGlobe() {
       if (!ring.visible) continue;
       const cyc = (t * 0.45 + ring.userData.phase) % 1;
       ring.scale.setScalar(ring.userData.base * (1 + cyc * 2.4));
-      ring.material.opacity = 0.75 * (1 - cyc);
+      ring.material.opacity = 0.35 + 0.55 * (1 - cyc);
     }
     renderer.render(scene, camera);
   })();
@@ -399,6 +399,8 @@ document.getElementById("foot").innerHTML =
 
 buildGlobe();
 setWindow(windowStart);
+window.__quakeGlobe = { pulses, markers,
+  get playhead() { return playhead; }, get windowStart() { return windowStart; } };
 </script>
 </body>
 </html>
