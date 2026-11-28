@@ -286,9 +286,7 @@ function buildGlobe() {
     if (playing) {
       playhead += dt * 1000 * SPEED;
       if (playhead >= windowStart + DAY) {
-        playhead = windowStart + DAY;
-        playing = false;
-        playBtn.textContent = "Play";
+        playhead = windowStart; // loop — the replay runs continuously
       }
       applyPlayhead();
       if (t - lastReadout > 0.4) { updateReadout(); lastReadout = t; }
