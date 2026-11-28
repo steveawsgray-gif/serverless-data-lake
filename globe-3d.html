@@ -44,8 +44,7 @@
 </style>
 <script type="importmap">
 { "imports": {
-  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js",
-  "three/addons/": "https://cdn.jsdelivr.net/npm/three@0.160.0/examples/jsm/"
+  "three": "https://cdn.jsdelivr.net/npm/three@0.160.0/build/three.module.js"
 } }
 </script>
 </head>
@@ -54,11 +53,11 @@
   <h1>Earthquakes — Last 24 Hours</h1>
   <p class="sub">Data from the serverless data lake — the hourly USGS feed, landed in S3,
     catalogued by Glue, queried with Athena. Each spot is a quake, sized and coloured
-    by magnitude. <b>Drag to spin</b>, scroll to zoom.</p>
+    by magnitude. It turns slowly on its own.</p>
   <div class="stats" id="stats"></div>
   <div id="globe-box">
     <div class="legend" id="legend"></div>
-    <div class="hint">Drag to spin &middot; Hover a spot for details</div>
+    <div class="hint">Hover a spot for details</div>
     <div id="tooltip"></div>
   </div>
   <h2>Biggest quakes — last 24 hours</h2>
@@ -111,13 +110,11 @@ function renderTable(data) {
 
 <script type="module">
 import * as THREE from "three";
-import { OrbitControls } from "three/addons/controls/OrbitControls.js";
 
 const box = document.getElementById("globe-box");
 const tooltip = document.getElementById("tooltip");
-let scene, camera, renderer, controls, raycaster, markers = [], pulses = [];
+let scene, camera, renderer, raycaster, markers = [], pulses = [];
 let globeGroup = null;
-let autoResume = null;
 
 function latLonToVec(lat, lon, r) {
   const phi = (90 - lat) * Math.PI / 180;
@@ -173,18 +170,6 @@ function buildGlobe(data) {
   renderer.setSize(box.clientWidth, box.clientHeight);
   box.appendChild(renderer.domElement);
 
-  controls = new OrbitControls(camera, renderer.domElement);
-  controls.enableDamping = true;
-  controls.dampingFactor = 0.06;
-  controls.enablePan = false;
-  controls.minDistance = 1.9;
-  controls.maxDistance = 5;
-  controls.autoRotate = true;
-  controls.autoRotateSpeed = 0.55;
-  controls.addEventListener("start", () => {
-    controls.autoRotate = false;
-    if (autoResume) clearTimeout(autoResume);
-  });
   controls.addEventListener("end", () => {
     autoResume = setTimeout(() => { controls.autoRotate = true; }, 4000);
   });
@@ -270,13 +255,14 @@ function buildGlobe(data) {
   const clock = new THREE.Clock();
   (function animate() {
     requestAnimationFrame(animate);
-    const t = clock.getElapsedTime();
+    const dt = Math.min(clock.getDelta(), 0.1);
+    const t = clock.elapsedTime;
+    globe.rotation.y += dt * 0.05;
     for (const ring of pulses) {
       const cyc = (t * 0.45 + ring.userData.phase) % 1;
       ring.scale.setScalar(ring.userData.base * (1 + cyc * 2.4));
       ring.material.opacity = 0.75 * (1 - cyc);
     }
-    controls.update();
     renderer.render(scene, camera);
   })();
 }
