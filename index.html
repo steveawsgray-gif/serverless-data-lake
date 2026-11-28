@@ -1,0 +1,72 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Serverless Data Lake — Steven Gray</title>
+<style>
+  * { box-sizing: border-box; }
+  html, body { margin: 0; padding: 0; background: #0b1220; color: #e5e7eb;
+    font-family: -apple-system, "Segoe UI", Roboto, Helvetica, Arial, sans-serif; }
+  .wrap { max-width: 960px; margin: 0 auto; padding: 28px 16px 32px; }
+  h1 { font-size: 28px; margin: 0 0 6px; font-weight: 700; }
+  .tag { color: #9ca3af; font-size: 15px; margin: 0 0 20px; line-height: 1.5; }
+  .tag b { color: #d1d5db; }
+  .globe-frame { border: 1px solid #1f2d4d; border-radius: 12px; overflow: hidden; }
+  .globe-frame object { display: block; width: 100%; height: 1020px; border: 0; }
+  h2 { font-size: 18px; margin: 26px 0 8px; }
+  p, li { font-size: 14px; line-height: 1.6; color: #d1d5db; }
+  code { background: #111c33; border: 1px solid #1f2d4d; border-radius: 5px;
+    padding: 1px 6px; font-size: 13px; color: #e5e7eb; }
+  .flow { background: #111c33; border: 1px solid #1f2d4d; border-radius: 10px;
+    padding: 12px 16px; font-size: 14px; line-height: 1.9; }
+  .flow b { color: #7dd3fc; }
+  a { color: #7dd3fc; }
+  .links { display: flex; flex-wrap: wrap; gap: 10px; margin-top: 8px; }
+  .links a { background: #111c33; border: 1px solid #1f2d4d; border-radius: 8px;
+    padding: 8px 14px; font-size: 13px; text-decoration: none; }
+  .links a:hover { background: #1f2d4d; }
+  .foot { color: #6b7280; font-size: 12px; margin-top: 26px; }
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Serverless Data Lake</h1>
+  <p class="tag">A lake with no servers: an hourly Lambda pulls the public USGS earthquake
+    feed into S3, a Glue crawler catalogues it, and Athena queries it with plain SQL.
+    Below, the last 24 hours of quakes replay on a globe — pick any moment from the
+    past and watch it run. <b>It plays on its own; no button needed.</b></p>
+
+  <div class="globe-frame">
+    <object data="globe-3d.html" type="text/html">
+      <p style="padding:20px">Your browser can't show the embedded globe here —
+        <a href="globe-3d.html">open the 3D globe directly</a>.</p>
+    </object>
+  </div>
+
+  <h2>How it works</h2>
+  <div class="flow">
+    <b>EventBridge</b> (hourly) &rarr; <b>Lambda</b> fetches the USGS feed &rarr;
+    <b>S3</b> raw zone, partitioned by date &rarr; <b>Glue crawler</b> catalogues new files
+    &rarr; <b>Athena</b> answers plain SQL &rarr; this page, rebuilt hourly from the lake.
+  </div>
+
+  <h2>Cost</h2>
+  <p>Steady state under <b>$0.25/month</b> — S3 storage at this volume is a few cents,
+    Lambda and Athena are pay-per-use, and the Glue crawler runs on demand only
+    (an hourly crawler would run about $105/month, so it doesn't).</p>
+
+  <h2>Explore</h2>
+  <div class="links">
+    <a href="globe.html">2D globe (D3)</a>
+    <a href="globe-3d.html">3D globe, full page</a>
+    <a href="https://github.com/steveawsgray-gif/serverless-data-lake/blob/main/docs/design-brief.md">Design brief</a>
+    <a href="https://github.com/steveawsgray-gif/serverless-data-lake">Repository</a>
+    <a href="https://github.com/steveawsgray-gif">Steven Gray on GitHub</a>
+  </div>
+
+  <p class="foot">Built by Steven Gray · Systems Analyst, AWS Architecture · November 2026.
+    Data: USGS Earthquake Hazards Program, all-day feed (public, free).</p>
+</div>
+</body>
+</html>
