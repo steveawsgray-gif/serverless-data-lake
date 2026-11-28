@@ -312,8 +312,8 @@ function buildGlobe() {
 }
 
 function applyPlayhead() {
-  for (const m of markers) m.visible = m.userData.q.t >= replayStart && m.userData.q.t <= playhead;
-  for (const r of pulses) r.visible = r.userData.born >= replayStart && r.userData.born <= playhead;
+  for (const m of markers) m.visible = m.userData.q.t <= playhead;
+  for (const r of pulses) r.visible = r.userData.born <= playhead;
   scrub.value = String(Math.round((playhead - windowStart) / 60000));
 }
 
