@@ -10,15 +10,9 @@ Once an hour, a scheduled Lambda pulls a public feed and lands it in S3, partiti
 
 ## Architecture
 
-```
-EventBridge (hourly) → Lambda (fetch) → USGS earthquake feed
-                                              ↓
-                              S3 raw zone (year=/month=/day=)
-                                              ↓
-                     Glue crawler → Glue Data Catalog → Athena
-```
+EventBridge (hourly) → Lambda (fetch) → USGS feed → S3 raw zone → Glue crawler → Glue Data Catalog → Athena — see the diagram below.
 
-![Serverless data lake architecture](docs/architecture.png)
+![Serverless data lake architecture](docs/architecture-light.png)
 
 Full design: `docs/design-brief.md`.
 
