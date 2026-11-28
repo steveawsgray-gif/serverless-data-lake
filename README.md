@@ -2,6 +2,8 @@
 
 A standalone serverless data lake on AWS — the "something cool with S3" build.
 
+Live demo: [Earthquake globe](https://steveawsgray-gif.github.io/serverless-data-lake/globe.html) — the 223 quakes from the lake's first landed file, plotted on a spinning globe with a time slider.
+
 ## What it does
 
 Once an hour, a scheduled Lambda pulls a public feed and lands it in S3, partitioned by date. A Glue crawler catalogues the new files, and Athena queries them with plain SQL. No servers, no cluster — the lake only costs anything when data lands or a query runs.
