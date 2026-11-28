@@ -168,6 +168,29 @@ resource "aws_iam_role" "crawler" {
   managed_policy_arns = ["arn:aws:iam::aws:policy/service-role/AWSGlueServiceRole"]
 }
 
+# The AWSGlueServiceRole managed policy does not grant the crawler read
+# access to this bucket - the first crawl read nothing (403 on GetObject)
+# and created no table. This grants the crawler read-only access to the lake.
+resource "aws_iam_role_policy" "crawler_s3_read" {
+  name = "${var.project_name}-crawler-s3-read"
+  role = aws_iam_role.crawler.id
+
+  policy = jsonencode({
+    Version = "2012-10-17"
+    Statement = [{
+      Effect = "Allow"
+      Action = [
+        "s3:GetObject",
+        "s3:ListBucket",
+      ]
+      Resource = [
+        aws_s3_bucket.lake.arn,
+        "${aws_s3_bucket.lake.arn}/*",
+      ]
+    }]
+  })
+}
+
 resource "aws_athena_workgroup" "lake" {
   name = var.project_name
 
