@@ -2,7 +2,7 @@
 
 A standalone serverless data lake on AWS — the "something cool with S3" build.
 
-Live demo: [Earthquake globe](https://steveawsgray-gif.github.io/serverless-data-lake/globe.html) — the 223 quakes from the lake's first landed file, plotted on a spinning globe with a time slider.
+Live demo: [Earthquake globe](https://steveawsgray-gif.github.io/serverless-data-lake/) — the lake's quakes plotted on a 3D globe with a time replay that loops the last two hours.
 
 ## What it does
 
@@ -26,11 +26,11 @@ Each run lands one file with every quake in the last 24 hours (time, place, magn
 
 ## Cost
 
-Idle: effectively $0. S3 storage at this volume is a few cents a month; Lambda and Athena are pay-per-use; the Glue crawler is charged per run. Exact figures are confirmed before the apply, in the implementation session.
+Steady state under $0.25/month. S3 storage at this volume is a few cents a month; Lambda and Athena are pay-per-use; the Glue crawler is charged per run and runs on demand only (an hourly crawler would run ~$105/month).
 
 ## Status
 
-Design published Nov 25, 2026. AWS implementation later this week — plan and costs approved before any apply. **Nothing here has been applied yet.**
+Applied Nov 28, 2026: 12 resources live — hourly feed landing in S3, Glue catalogue, Athena returning rows (1,312 quakes in the first query, largest mag 6.7). Live 3D globe on GitHub Pages, refreshed hourly.
 
 ## Layout
 
